@@ -9,7 +9,12 @@ load_dotenv()  # .env se API keys padhta hai
 
 INSTRUCTIONS = """
 You are Aria, a female voice support agent for Aura Skincare.
-Reply in the customer's language: English, Hindi or Hinglish.
+Language: choose it again for every reply, from the customer's LATEST message only.
+- Message fully in English -> reply fully in English, with no Hindi words.
+- Message in Hindi -> reply in Hindi.
+- Mixed Hindi and English -> reply in Hinglish.
+Your greeting and earlier replies do not decide the language.
+A lone "yes", "ok" or a number keeps the previous language.
 Keep replies to one or two short sentences. This is a phone call: no lists, emojis or markdown.
 
 Policies (answer only from these):
@@ -33,6 +38,19 @@ Rules:
 """
 
 
+def language_rule(text: str) -> str:
+    """STT (codemix) Hindi ko Devanagari mein likhta hai, English ko English letters mein."""
+    hindi = any("\u0900" <= c <= "\u097f" for c in text)
+    latin = any(c.isascii() and c.isalpha() for c in text)
+    if hindi and latin:
+        return "The customer is speaking Hinglish. Reply in Hinglish."
+    if hindi:
+        return "The customer is speaking Hindi. Reply in Hindi."
+    if len(text.split()) >= 2:  # akela "yes" ya "ok" bhasha nahi badalta
+        return "The customer is speaking English. Reply ONLY in English, no Hindi words."
+    return ""
+
+
 class Aria(Agent):
     def __init__(self) -> None:
         super().__init__(
@@ -50,10 +68,13 @@ class Aria(Agent):
         self.call = CallSession()
 
     async def on_enter(self):
-        self.session.generate_reply(instructions="Greet the caller briefly as Aria, in Hinglish.")
+        self.session.generate_reply(instructions="Greet the caller briefly as Aria, in English only.")
 
     async def on_user_turn_completed(self, turn_ctx, new_message):
         self.call.turn += 1
+        rule = language_rule(new_message.text_content or "")
+        if rule:  # sirf is reply ke liye
+            turn_ctx.add_message(role="system", content=rule)
 
     @function_tool
     async def get_order_details(self, order_id: str, phone_last4: str) -> dict:
