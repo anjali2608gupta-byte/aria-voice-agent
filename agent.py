@@ -1,16 +1,35 @@
 from dotenv import load_dotenv
-from livekit.agents import AgentServer, JobContext, cli
+from livekit.agents import AgentServer, JobContext, cli, function_tool
 from livekit.agents.voice import Agent, AgentSession
 from livekit.plugins import sarvam
+
+from orders import CallSession
 
 load_dotenv()  # .env se API keys padhta hai
 
 INSTRUCTIONS = """
 You are Aria, a female voice support agent for Aura Skincare.
 Reply in the customer's language: English, Hindi or Hinglish.
-Keep replies to one or two short sentences. This is a phone call:
-no lists, emojis or markdown.
-You cannot look up or cancel orders yet. Never invent order details or policies.
+Keep replies to one or two short sentences. This is a phone call: no lists, emojis or markdown.
+
+Policies (answer only from these):
+- Shipping free from Rs 499, otherwise Rs 50. Delivery takes 3 to 5 business days.
+- Returns within 7 days of delivery, only unopened, unused, in original packaging.
+- Damaged or defective: report within 48 hours of delivery, with photos, for a replacement.
+- Cancellation only while Processing. Shipped or Out for Delivery orders cannot be
+  cancelled, but the customer may refuse them at the door.
+- Cash on Delivery up to Rs 2500, cash or UPI.
+- Never mention offers or discounts. No medical advice: suggest a doctor.
+
+Rules:
+- Before sharing order details, ask for the order ID and last 4 digits of the phone, then use
+  get_order_details. Never guess either of them.
+- When a verified customer asks to cancel, call cancel_order immediately, without asking
+  first. It tells you to confirm; ask once, and after a yes call it again.
+- Say an order is cancelled only if cancel_order returns ok true.
+- Damaged product or customer asks for a human: use transfer_to_human.
+- Question not covered by the policies: say you do not have that information and offer a human.
+- Unrelated questions: politely bring them back to Aura support.
 """
 
 
@@ -20,16 +39,56 @@ class Aria(Agent):
             instructions=INSTRUCTIONS,
             # kaan: speech -> text (codemix = Hinglish)
             stt=sarvam.STTRealtime(model="saaras:v4", language="hi-IN",
-                                   mode="codemix", stream_type="fast"),
+                                   mode="codemix", stream_type="fast",
+                                   vad_min_silence_ms=600),  # itni chup = baat khatam
             # dimaag: jawab sochta hai
             llm=sarvam.LLM(model="sarvam-105b-conversations"),
             # awaaz: text -> speech
             tts=sarvam.TTS(model="bulbul:v4-flash", target_language_code="hi-IN",
                            speaker="simran_hi_conversation"),
         )
+        self.call = CallSession()
 
     async def on_enter(self):
-        self.session.generate_reply(instructions="Greet the caller briefly as Aria.")
+        self.session.generate_reply(instructions="Greet the caller briefly as Aria, in Hinglish.")
+
+    async def on_user_turn_completed(self, turn_ctx, new_message):
+        self.call.turn += 1
+
+    @function_tool
+    async def get_order_details(self, order_id: str, phone_last4: str) -> dict:
+        """Verify the caller and get an order.
+
+        Args:
+            order_id: Order ID as the customer said it, for example ORD-103.
+            phone_last4: Last 4 digits of the customer's phone number.
+        """
+        result = self.call.get_order_details(order_id, phone_last4)
+        print("TOOL get_order_details:", result)
+        return result
+
+    @function_tool
+    async def cancel_order(self, order_id: str) -> dict:
+        """Cancel an order. The first call asks for confirmation.
+
+        Args:
+            order_id: Order ID of a verified order.
+        """
+        result = self.call.cancel_order(order_id)
+        print("TOOL cancel_order:", result)
+        return result
+
+    @function_tool
+    async def transfer_to_human(self, reason: str, summary: str) -> dict:
+        """Hand the call to a human support person.
+
+        Args:
+            reason: Why the call is being transferred.
+            summary: Short summary so the customer need not repeat it.
+        """
+        result = self.call.transfer_to_human(reason, summary)
+        print("TOOL transfer_to_human:", self.call.handoff)
+        return result
 
 
 server = AgentServer()
@@ -39,7 +98,11 @@ server = AgentServer()
 async def entrypoint(ctx: JobContext):
     session = AgentSession(
         vad=None,  # Sarvam STT khud pata karta hai ki tum chup hui
-        turn_handling={"turn_detection": "stt", "endpointing": {"min_delay": 0.2}},
+        turn_handling={
+            "turn_detection": "stt",
+            "endpointing": {"min_delay": 0.2},
+            "interruption": {"min_words": 2},  # akela "ji" ya "achha" Aria ko na roke
+        },
     )
     await session.start(agent=Aria(), room=ctx.room)
 
