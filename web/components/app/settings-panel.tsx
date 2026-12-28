@@ -90,6 +90,18 @@ export function SettingsPanel() {
               </select>
             </label>
           ))}
+          <div className="flex items-center justify-between gap-2">
+            Preview
+            {['simran', 'kavya'].map((name) => (
+              <button
+                key={name}
+                className="rounded border px-2 py-1"
+                onClick={() => new Audio(`/previews/${name}.wav`).play().catch(console.error)}
+              >
+                ▶ {name}
+              </button>
+            ))}
+          </div>
           <label>
             Custom instructions
             <textarea
