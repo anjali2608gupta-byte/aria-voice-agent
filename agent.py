@@ -1,3 +1,5 @@
+import asyncio
+
 from dotenv import load_dotenv
 from livekit.agents import AgentServer, JobContext, cli, function_tool
 from livekit.agents.voice import Agent, AgentSession
@@ -6,6 +8,9 @@ from livekit.plugins import sarvam
 from orders import CallSession
 
 load_dotenv()  # .env se API keys padhta hai
+
+MAX_CALL_SECONDS = 180  # public link par credits bachane ke liye
+SILENCE_SECONDS = 10
 
 INSTRUCTIONS = """
 You are Aria, a female voice support agent for Aura Skincare.
@@ -124,8 +129,40 @@ async def entrypoint(ctx: JobContext):
             "endpointing": {"min_delay": 0.2},
             "interruption": {"min_words": 2},  # akela "ji" ya "achha" Aria ko na roke
         },
+        user_away_timeout=SILENCE_SECONDS,  # itni der chup = "away"
     )
+    silence_task = None
+
+    async def end_call(message: str):
+        await session.say(message, allow_interruptions=False)
+        await ctx.delete_room()
+
+    async def check_in():
+        await session.say("Are you still there?")
+        await asyncio.sleep(SILENCE_SECONDS)
+        await end_call("I will end the call now. Thank you for calling Aura Skincare.")
+
+    @session.on("user_state_changed")
+    def on_user_state(event):
+        nonlocal silence_task
+        if event.new_state == "away" and (silence_task is None or silence_task.done()):
+            silence_task = asyncio.create_task(check_in())
+        elif event.new_state == "speaking" and silence_task:
+            silence_task.cancel()  # customer wapas bola
+
+    async def time_limit():
+        await asyncio.sleep(MAX_CALL_SECONDS)
+        await end_call("We have reached the time limit for this demo call. Thank you.")
+
     await session.start(agent=Aria(), room=ctx.room)
+    limit_task = asyncio.create_task(time_limit())
+
+    async def stop_timers():
+        limit_task.cancel()
+        if silence_task:
+            silence_task.cancel()
+
+    ctx.add_shutdown_callback(stop_timers)
 
 
 if __name__ == "__main__":
