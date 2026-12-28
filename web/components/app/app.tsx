@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
+import Link from 'next/link';
 import { TokenSource } from 'livekit-client';
 import { useSession } from '@livekit/components-react';
 import { WarningIcon } from '@phosphor-icons/react/dist/ssr';
@@ -47,6 +48,15 @@ export function App({ tokenServerId, tokenEndpoint, agentName, isVideoInputSuppo
       <SettingsPanel />
       <CallStatus />
       <DemoPanel />
+      {/* naye tab mein, taaki chalti call na kate */}
+      <Link
+        href="/calls"
+        target="_blank"
+        prefetch={false}
+        className="bg-background fixed bottom-3 left-3 z-50 rounded-full border px-3 py-1 text-sm"
+      >
+        Past calls
+      </Link>
       <main className="grid h-svh grid-cols-1 place-content-center">
         <ViewController isVideoInputSupported={isVideoInputSupported} />
       </main>
