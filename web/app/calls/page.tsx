@@ -27,7 +27,7 @@ async function getCalls(): Promise<Call[] | null> {
   const key = process.env.SUPABASE_SECRET_KEY;
   if (!url || !key) return null;
   try {
-    const response = await fetch(`${url}/rest/v1/calls?select=*&order=created_at.desc&limit=50`, {
+    const response = await fetch(`${url}/rest/v1/calls?select=*&order=created_at.desc&limit=1000`, {
       headers: { apikey: key },
       cache: 'no-store',
     });
@@ -39,6 +39,57 @@ async function getCalls(): Promise<Call[] | null> {
 
 function time(value: string) {
   return new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+}
+
+// manager dashboard (Option A)
+function Dashboard({ calls }: { calls: Call[] }) {
+  const resolved = calls.filter((c) => c.resolution_status === 'resolved').length;
+  const followUp = calls.filter((c) => c.resolution_status !== 'resolved');
+
+  const counts: Record<string, number> = {};
+  for (const call of calls) {
+    const reason = call.customer_intent ?? 'other';
+    counts[reason] = (counts[reason] ?? 0) + 1;
+  }
+  const topReasons = Object.entries(counts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3);
+
+  return (
+    <section className="space-y-3 rounded-lg border p-3 text-sm">
+      <h2 className="font-semibold">Manager dashboard</h2>
+      <div className="grid grid-cols-3 gap-2 text-center">
+        <div>
+          <div className="text-2xl font-semibold">{calls.length}</div>
+          Calls handled
+        </div>
+        <div>
+          <div className="text-2xl font-semibold">
+            {Math.round((resolved / calls.length) * 100)}%
+          </div>
+          Resolved
+        </div>
+        <div>
+          <div className="text-2xl font-semibold">{followUp.length}</div>
+          Need follow-up
+        </div>
+      </div>
+
+      <div>
+        <b>Top reasons:</b> {topReasons.map(([name, count]) => `${name} (${count})`).join(', ')}
+      </div>
+
+      <details>
+        <summary className="cursor-pointer font-semibold">Follow-up calls</summary>
+        {followUp.map((call) => (
+          <p key={call.call_id} className="mt-1">
+            {time(call.created_at)} · {call.order_id ?? 'No order'} · {call.resolution_status}:{' '}
+            {call.call_summary}
+          </p>
+        ))}
+      </details>
+    </section>
+  );
 }
 
 export default async function CallsPage() {
@@ -58,6 +109,7 @@ export default async function CallsPage() {
           <p className="text-red-600">Could not load call history. Please refresh.</p>
         )}
         {calls?.length === 0 && <p>No calls yet.</p>}
+        {calls && calls.length > 0 && <Dashboard calls={calls} />}
 
         {calls?.map((call) => (
           <details key={call.call_id} className="rounded-lg border p-3 text-sm">
