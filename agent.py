@@ -96,6 +96,7 @@ class Aria(Agent):
         self.language = "auto"
         self.voice_now = (1.0, VOICES["simran"])  # abhi ki speed aur awaaz
         self.got_settings = asyncio.Event()
+        self.room = None  # website ko khabar bhejne ke liye
 
     async def apply_settings(self, settings: dict):
         try:
@@ -112,6 +113,10 @@ class Aria(Agent):
         await self.update_instructions(build_instructions(settings))
         print("SETTINGS:", pace, speaker, settings.get("tone"), settings.get("length"), self.language)
         self.got_settings.set()
+
+    async def send_event(self, event: dict):
+        await self.room.local_participant.publish_data(
+            json.dumps(event), reliable=True, topic="event")
 
     async def on_enter(self):
         try:  # greeting se pehle website ki settings aane do (max 2 second)
@@ -150,6 +155,8 @@ class Aria(Agent):
         """
         result = self.call.cancel_order(order_id)
         print("TOOL cancel_order:", result)
+        if result["ok"]:
+            await self.send_event({"type": "cancelled", "order_id": result["order_id"]})
         return result
 
     @function_tool
@@ -162,6 +169,7 @@ class Aria(Agent):
         """
         result = self.call.transfer_to_human(reason, summary)
         print("TOOL transfer_to_human:", self.call.handoff)
+        await self.send_event({"type": "handoff", **self.call.handoff})
         return result
 
 
@@ -203,16 +211,22 @@ async def entrypoint(ctx: JobContext):
         await end_call("We have reached the time limit for this demo call. Thank you.")
 
     aria = Aria()
+    aria.room = ctx.room
     tasks = set()
 
     @ctx.room.on("data_received")
     def on_data(packet):
-        if packet.topic != "settings":
+        if packet.topic not in ("settings", "cancelled"):
             return
         try:
-            settings = json.loads(packet.data)
+            data = json.loads(packet.data)
         except ValueError:
             return
+        if packet.topic == "cancelled":
+            if isinstance(data, list):
+                aria.call.restore_cancelled(data)
+            return
+        settings = data
         task = asyncio.create_task(aria.apply_settings(settings))
         tasks.add(task)
         task.add_done_callback(tasks.discard)

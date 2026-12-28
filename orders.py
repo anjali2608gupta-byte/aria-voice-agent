@@ -49,6 +49,7 @@ class CallSession:
         self.turn = 0          # customer ne kitni baar bola
         self.pending = {}      # order_id -> turn jab confirmation maanga
         self.handoff = None
+        self.last_order = None  # aakhri verified order (handoff screen ke liye)
 
     def get_order_details(self, order_id: str, phone_last4: str) -> dict:
         key = "ORD-" + digits(order_id)
@@ -60,7 +61,15 @@ class CallSession:
             # jaan boojh kar ek hi message: pata na chale kya galat tha
             return {"ok": False, "error": "Order ID and phone digits do not match. Ask again."}
         self.verified.add(key)
+        self.last_order = key
         return {"ok": True, "order_id": key, **{k: v for k, v in order.items() if k != "phone"}}
+
+    def restore_cancelled(self, order_ids: list):
+        """Pichhli call mein cancel hue orders ko is call mein bhi Cancelled rakho."""
+        for order_id in order_ids:
+            order = self.orders.get(str(order_id))
+            if order and order["status"] == "Processing":
+                order["status"] = "Cancelled"
 
     def cancel_order(self, order_id: str) -> dict:
         key = "ORD-" + digits(order_id)
@@ -79,5 +88,9 @@ class CallSession:
         return {"ok": True, "order_id": key, "status": "Cancelled"}
 
     def transfer_to_human(self, reason: str, summary: str) -> dict:
-        self.handoff = {"reason": reason, "summary": summary, "verified_orders": sorted(self.verified)}
+        order = self.orders.get(self.last_order)
+        self.handoff = {"customer": order["name"] if order else "Not verified",
+                        "order_id": self.last_order or "Not verified",
+                        "reason": reason, "summary": summary,
+                        "verified_orders": sorted(self.verified)}
         return {"ok": True, "message": "Tell the customer you are connecting them to a person."}

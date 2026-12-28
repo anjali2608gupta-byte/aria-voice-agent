@@ -17,4 +17,10 @@ assert call.cancel_order("ORD-103")["ok"]
 assert call.get_order_details("ORD-103", "1177")["status"] == "Cancelled"
 assert call.get_order_details("ORD-105", "7345")["ok"]
 assert not call.cancel_order("ORD-105")["ok"]                      # Shipped
+call.transfer_to_human("damaged", "Jar toota hua hai")
+assert call.handoff["order_id"] == "ORD-105" and call.handoff["customer"] == "Sneha Iyer"
+new_call = CallSession()
+new_call.restore_cancelled(["ORD-103", "ORD-105"])
+assert new_call.orders["ORD-103"]["status"] == "Cancelled"         # agli call mein yaad
+assert new_call.orders["ORD-105"]["status"] == "Shipped"           # sirf Processing badalta hai
 print("Sab tests pass")

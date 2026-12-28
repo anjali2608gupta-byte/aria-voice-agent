@@ -7,6 +7,7 @@ import { WarningIcon } from '@phosphor-icons/react/dist/ssr';
 import { AgentSessionProvider } from '@/components/agents-ui/agent-session-provider';
 import { StartAudioButton } from '@/components/agents-ui/start-audio-button';
 import { CallStatus } from '@/components/app/call-status';
+import { DemoPanel } from '@/components/app/demo-panel';
 import { SettingsPanel } from '@/components/app/settings-panel';
 import { ViewController } from '@/components/app/view-controller';
 import { Toaster } from '@/components/ui/sonner';
@@ -45,6 +46,7 @@ export function App({ tokenServerId, tokenEndpoint, agentName, isVideoInputSuppo
       <AppSetup />
       <SettingsPanel />
       <CallStatus />
+      <DemoPanel />
       <main className="grid h-svh grid-cols-1 place-content-center">
         <ViewController isVideoInputSupported={isVideoInputSupported} />
       </main>
