@@ -94,6 +94,8 @@ class Aria(Agent):
         )
         self.call = CallSession()
         self.language = "auto"
+        self.voice_now = (1.0, VOICES["simran"])  # abhi ki speed aur awaaz
+        self.got_settings = asyncio.Event()
 
     async def apply_settings(self, settings: dict):
         try:
@@ -101,12 +103,21 @@ class Aria(Agent):
         except (TypeError, ValueError):
             pace = 1.0
         speaker = VOICES.get(settings.get("voice"), VOICES["simran"])
-        self.tts.update_options(pace=pace, speaker=speaker)  # agle reply se
+        self.tts.update_options(pace=pace, speaker=speaker)
+        if (pace, speaker) != self.voice_now:
+            self.voice_now = (pace, speaker)
+            # purana Sarvam connection purani awaaz par rehta hai, isliye naya banao
+            self.tts._pool.invalidate()
         self.language = settings.get("language", "auto")
         await self.update_instructions(build_instructions(settings))
         print("SETTINGS:", pace, speaker, settings.get("tone"), settings.get("length"), self.language)
+        self.got_settings.set()
 
     async def on_enter(self):
+        try:  # greeting se pehle website ki settings aane do (max 2 second)
+            await asyncio.wait_for(self.got_settings.wait(), 2)
+        except asyncio.TimeoutError:
+            pass
         self.session.generate_reply(instructions="Greet the caller briefly as Aria, in English only.")
 
     async def on_user_turn_completed(self, turn_ctx, new_message):
