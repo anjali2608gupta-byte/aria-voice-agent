@@ -25,13 +25,18 @@ const AGENT_NAME = process.env.AGENT_NAME;
 // don't cache the results
 export const revalidate = 0;
 
+const hits = new Map<string, number[]>();
+
 export async function POST(req: Request) {
-  // make an exception for the vercel preview environment
-  if (process.env.NODE_ENV !== 'development' && process.env.IS_VERCEL_PREVIEW !== 'true') {
-    throw new Error(
-      'THIS API ROUTE IS INSECURE. DO NOT USE THIS ROUTE IN PRODUCTION WITHOUT AN AUTHENTICATION LAYER.'
-    );
+  // Public demo: no login. Limit repeated calls from one IP.
+  // Weak on purpose: the count is per server instance and resets on restart.
+  const ip = req.headers.get('x-forwarded-for')?.split(',')[0] ?? 'unknown';
+  const now = Date.now();
+  const recent = (hits.get(ip) ?? []).filter((t) => now - t < 10 * 60 * 1000);
+  if (recent.length >= 5) {
+    return new NextResponse('Too many calls. Please try again in 10 minutes.', { status: 429 });
   }
+  hits.set(ip, [...recent, now]);
 
   try {
     if (LIVEKIT_URL === undefined) {
