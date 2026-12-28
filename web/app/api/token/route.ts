@@ -33,7 +33,7 @@ export async function POST(req: Request) {
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0] ?? 'unknown';
   const now = Date.now();
   const recent = (hits.get(ip) ?? []).filter((t) => now - t < 10 * 60 * 1000);
-  if (recent.length >= 5) {
+  if (recent.length >= 30) {
     return new NextResponse('Too many calls. Please try again in 10 minutes.', { status: 429 });
   }
   hits.set(ip, [...recent, now]);
