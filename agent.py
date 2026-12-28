@@ -7,6 +7,7 @@ from livekit.agents.voice import Agent, AgentSession
 from livekit.plugins import sarvam
 
 from orders import CallSession
+from record import save_call
 
 load_dotenv()  # .env se API keys padhta hai
 
@@ -95,6 +96,8 @@ class Aria(Agent):
         self.call = CallSession()
         self.language = "auto"
         self.voice_now = (1.0, VOICES["simran"])  # abhi ki speed aur awaaz
+        # call record ke liye
+        self.voice_settings = {"speed": 1.0, "tone": "friendly", "reply_length": "short"}
         self.got_settings = asyncio.Event()
         self.room = None  # website ko khabar bhejne ke liye
 
@@ -110,6 +113,11 @@ class Aria(Agent):
             # purana Sarvam connection purani awaaz par rehta hai, isliye naya banao
             self.tts._pool.invalidate()
         self.language = settings.get("language", "auto")
+        self.voice_settings = {
+            "speed": pace,
+            "tone": settings.get("tone") if settings.get("tone") in TONES else "friendly",
+            "reply_length": "detailed" if settings.get("length") == "detailed" else "short",
+        }
         await self.update_instructions(build_instructions(settings))
         print("SETTINGS:", pace, speaker, settings.get("tone"), settings.get("length"), self.language)
         self.got_settings.set()
@@ -262,6 +270,11 @@ async def entrypoint(ctx: JobContext):
             silence_task.cancel()
 
     ctx.add_shutdown_callback(stop_timers)
+
+    async def save_record():
+        await save_call(ctx.job.id, aria, session.history.items)
+
+    ctx.add_shutdown_callback(save_record)
 
 
 if __name__ == "__main__":
