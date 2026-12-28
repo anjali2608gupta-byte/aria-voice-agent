@@ -217,6 +217,20 @@ async def entrypoint(ctx: JobContext):
         tasks.add(task)
         task.add_done_callback(tasks.discard)
 
+    async def send_latency(seconds: float):
+        data = json.dumps({"seconds": round(seconds, 2)})
+        await ctx.room.local_participant.publish_data(data, reliable=True, topic="latency")
+
+    @session.on("conversation_item_added")
+    def on_item(event):
+        # customer ke chup hone se Aria ke bolne tak ka time
+        seconds = (getattr(event.item, "metrics", None) or {}).get("e2e_latency")
+        if seconds is not None:
+            print("LATENCY:", round(seconds, 2))
+            task = asyncio.create_task(send_latency(seconds))
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+
     await session.start(agent=aria, room=ctx.room)
     limit_task = asyncio.create_task(time_limit())
 
