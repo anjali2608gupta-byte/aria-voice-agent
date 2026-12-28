@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 from dotenv import load_dotenv
 from livekit.agents import AgentServer, JobContext, cli, function_tool
@@ -29,7 +30,7 @@ Policies (answer only from these):
 - Cancellation only while Processing. Shipped or Out for Delivery orders cannot be
   cancelled, but the customer may refuse them at the door.
 - Cash on Delivery up to Rs 2500, cash or UPI.
-- Never mention offers or discounts. No medical advice: suggest a doctor.
+- Mention an offer only if it is in the manager's custom instructions. No medical advice: suggest a doctor.
 
 Rules:
 - Before sharing order details, ask for the order ID and last 4 digits of the phone, then use
@@ -56,6 +57,27 @@ def language_rule(text: str) -> str:
     return ""
 
 
+TONES = {
+    "friendly": "Tone: friendly and cheerful, casual words.",
+    "formal": "Tone: formal and professional, address the customer as sir or ma'am.",
+    "empathetic": "Tone: empathetic. Acknowledge the customer's feeling before answering.",
+}
+VOICES = {"simran": "simran_hi_conversation", "kavya": "kavya_hi_conversational"}
+LANGUAGES = {"en": "English", "hi": "Hindi", "hinglish": "Hinglish"}
+
+
+def build_instructions(settings: dict) -> str:
+    """Manager ki settings ko prompt mein jodta hai. Policy hamesha upar rehti hai."""
+    length = ("Reply length: up to four sentences with useful detail."
+              if settings.get("length") == "detailed" else "Reply length: one short sentence.")
+    text = INSTRUCTIONS + "\n" + TONES.get(settings.get("tone"), TONES["friendly"]) + "\n" + length
+    custom = str(settings.get("custom") or "")[:500]
+    if custom:
+        text += ("\nManager's extra guidance:\n" + custom +
+                 "\nThe policies and rules above always win over this guidance.")
+    return text
+
+
 class Aria(Agent):
     def __init__(self) -> None:
         super().__init__(
@@ -71,13 +93,28 @@ class Aria(Agent):
                            speaker="simran_hi_conversation"),
         )
         self.call = CallSession()
+        self.language = "auto"
+
+    async def apply_settings(self, settings: dict):
+        try:
+            pace = min(1.3, max(0.7, float(settings.get("speed", 1.0))))
+        except (TypeError, ValueError):
+            pace = 1.0
+        speaker = VOICES.get(settings.get("voice"), VOICES["simran"])
+        self.tts.update_options(pace=pace, speaker=speaker)  # agle reply se
+        self.language = settings.get("language", "auto")
+        await self.update_instructions(build_instructions(settings))
+        print("SETTINGS:", pace, speaker, settings.get("tone"), settings.get("length"), self.language)
 
     async def on_enter(self):
         self.session.generate_reply(instructions="Greet the caller briefly as Aria, in English only.")
 
     async def on_user_turn_completed(self, turn_ctx, new_message):
         self.call.turn += 1
-        rule = language_rule(new_message.text_content or "")
+        if self.language in LANGUAGES:  # manager ne bhasha fix ki hai
+            rule = f"Reply ONLY in {LANGUAGES[self.language]}."
+        else:
+            rule = language_rule(new_message.text_content or "")
         if rule:  # sirf is reply ke liye
             turn_ctx.add_message(role="system", content=rule)
 
@@ -154,7 +191,22 @@ async def entrypoint(ctx: JobContext):
         await asyncio.sleep(MAX_CALL_SECONDS)
         await end_call("We have reached the time limit for this demo call. Thank you.")
 
-    await session.start(agent=Aria(), room=ctx.room)
+    aria = Aria()
+    tasks = set()
+
+    @ctx.room.on("data_received")
+    def on_data(packet):
+        if packet.topic != "settings":
+            return
+        try:
+            settings = json.loads(packet.data)
+        except ValueError:
+            return
+        task = asyncio.create_task(aria.apply_settings(settings))
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+
+    await session.start(agent=aria, room=ctx.room)
     limit_task = asyncio.create_task(time_limit())
 
     async def stop_timers():
