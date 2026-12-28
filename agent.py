@@ -245,6 +245,14 @@ async def entrypoint(ctx: JobContext):
             tasks.add(task)
             task.add_done_callback(tasks.discard)
 
+    @session.on("error")
+    def on_error(event):
+        # Sarvam (STT/LLM/TTS) retry ke baad bhi fail ho to website ko batao
+        if not getattr(event.error, "recoverable", True):
+            task = asyncio.create_task(aria.send_event({"type": "error"}))
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+
     await session.start(agent=aria, room=ctx.room)
     limit_task = asyncio.create_task(time_limit())
 

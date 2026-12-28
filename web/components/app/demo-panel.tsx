@@ -27,6 +27,7 @@ export function DemoPanel() {
   const [open, setOpen] = useState(false);
   const [cancelled, setCancelled] = useState<string[]>([]);
   const [handoff, setHandoff] = useState<Handoff | null>(null);
+  const [serviceError, setServiceError] = useState(false);
 
   // refresh ke baad bhi cancel orders yaad rakho
   useEffect(() => {
@@ -46,6 +47,7 @@ export function DemoPanel() {
   useEffect(() => {
     if (others.length === 0) return;
     setHandoff(null);
+    setServiceError(false);
     const timer = setTimeout(() => {
       let list = '[]';
       try {
@@ -64,6 +66,7 @@ export function DemoPanel() {
       const event = JSON.parse(new TextDecoder().decode(msg.payload));
       if (event.type === 'cancelled') save([...new Set([...cancelled, event.order_id])]);
       if (event.type === 'handoff') setHandoff(event);
+      if (event.type === 'error') setServiceError(true);
     } catch {}
   });
 
@@ -98,6 +101,14 @@ export function DemoPanel() {
           </div>
         )}
       </div>
+      {serviceError && (
+        <p
+          role="alert"
+          className="bg-background fixed top-14 left-1/2 z-[70] w-80 -translate-x-1/2 rounded border-2 border-red-500 p-3 text-center text-sm text-red-500"
+        >
+          The voice service is not responding. Please end the call and try again later.
+        </p>
+      )}
       {handoff && (
         <div className="bg-background fixed top-14 left-1/2 z-[60] w-80 -translate-x-1/2 rounded border-2 p-4 text-sm shadow-lg">
           <p className="mb-2 font-bold">Handed off to a human</p>
